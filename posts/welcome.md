@@ -1,36 +1,36 @@
 ---
-title: Welcome to post-stream
+title: Welcome to Post Stream
 date: 2024-01-15
-description: Your first blog post - getting started with post-stream
+description: An introduction to your new markdown-powered blog
+author: Post Stream Team
 ---
 
-# Welcome to post-stream!
+# Welcome to Post Stream
 
-This is your first blog post. You can edit this file or delete it and create your own posts.
+This is your first blog post! Post Stream is a minimal, markdown-powered blog built with Next.js.
+
+## Features
+
+- **Markdown Support**: Write your posts in simple markdown format
+- **Automatic Routing**: Just drop a `.md` file in the `/posts` directory
+- **SEO Ready**: Full meta tag support for better search engine visibility
+- **Fast & Responsive**: Server-side rendered for optimal performance
 
 ## Getting Started
 
-To create a new post, simply add a markdown file to the `/posts` directory. Each file should include frontmatter at the top:
+To create a new post, simply add a new markdown file to the `posts` directory with frontmatter:
 
 ```markdown
 ---
-title: Your Post Title
+title: My New Post
 date: 2024-01-15
-description: A brief description for SEO
+description: A brief description of your post
+author: Your Name
 ---
 
-Your content goes here...
+Your content here...
 ```
 
-## Markdown Features
+## What's Next?
 
-You can use all standard markdown features:
-
-- **Bold text** and *italic text*
-- [Links](https://example.com)
-- Code blocks with syntax highlighting
-- Lists, blockquotes, and more
-
-> This is a blockquote. Use it to highlight important information.
-
-Enjoy writing!
+Start writing your own posts and customize the styling to match your brand. Happy blogging!
