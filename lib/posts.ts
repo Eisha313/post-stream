@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
+import { remark } from 'remark';
+import html from 'remark-html';
 
 const postsDirectory = path.join(process.cwd(), 'posts');
 
@@ -8,20 +10,11 @@ export interface PostMeta {
   slug: string;
   title: string;
   date: string;
-  excerpt: string;
-  author?: string;
-  tags?: string[];
-  readingTime: number;
+  excerpt?: string;
 }
 
 export interface Post extends PostMeta {
   content: string;
-}
-
-function calculateReadingTime(content: string): number {
-  const wordsPerMinute = 200;
-  const wordCount = content.split(/\s+/).length;
-  return Math.ceil(wordCount / wordsPerMinute);
 }
 
 export function getPostSlugs(): string[] {
@@ -41,10 +34,7 @@ export function getPostBySlug(slug: string): Post | null {
       slug,
       title: data.title || slug,
       date: data.date || new Date().toISOString(),
-      excerpt: data.excerpt || content.slice(0, 160) + '...',
-      author: data.author,
-      tags: data.tags || [],
-      readingTime: calculateReadingTime(content),
+      excerpt: data.excerpt,
       content,
     };
   } catch {
@@ -52,17 +42,33 @@ export function getPostBySlug(slug: string): Post | null {
   }
 }
 
+export async function getPostWithHtml(slug: string): Promise<(Post & { htmlContent: string }) | null> {
+  const post = getPostBySlug(slug);
+  if (!post) return null;
+
+  const processedContent = await remark()
+    .use(html)
+    .process(post.content);
+  
+  const htmlContent = processedContent.toString();
+
+  return {
+    ...post,
+    htmlContent,
+  };
+}
+
 export function getAllPosts(): PostMeta[] {
   const slugs = getPostSlugs();
   const posts = slugs
-    .map((slug) => {
-      const post = getPostBySlug(slug);
-      if (!post) return null;
-      const { content, ...meta } = post;
-      return meta;
-    })
-    .filter((post): post is PostMeta => post !== null)
+    .map((slug) => getPostBySlug(slug))
+    .filter((post): post is Post => post !== null)
     .sort((a, b) => (new Date(b.date).getTime() - new Date(a.date).getTime()));
 
-  return posts;
+  return posts.map(({ slug, title, date, excerpt }) => ({
+    slug,
+    title,
+    date,
+    excerpt,
+  }));
 }
