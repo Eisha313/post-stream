@@ -1,71 +1,87 @@
-import { Metadata } from 'next';
-import Link from 'next/link';
+import { getPostBySlug, getPostSlugs } from '@/lib/posts';
 import { notFound } from 'next/navigation';
-import { getPostBySlug, getAllPosts } from '@/lib/posts';
+import { Metadata } from 'next';
 
 interface PostPageProps {
-	params: { slug: string };
+  params: {
+    slug: string;
+  };
 }
 
-// Generate static params for all posts
 export async function generateStaticParams() {
-	const posts = await getAllPosts();
-	return posts.map((post) => ({
-		slug: post.slug,
-	}));
+  const slugs = getPostSlugs();
+  return slugs.map((slug) => ({ slug }));
 }
 
-// Generate metadata for SEO
 export async function generateMetadata({ params }: PostPageProps): Promise<Metadata> {
-	const post = await getPostBySlug(params.slug);
-	
-	if (!post) {
-		return {
-			title: 'Post Not Found',
-		};
-	}
+  const post = getPostBySlug(params.slug);
+  
+  if (!post) {
+    return {
+      title: 'Post Not Found',
+    };
+  }
 
-	return {
-		title: `${post.title} | post-stream`,
-		description: post.description || `Read ${post.title} on post-stream`,
-		openGraph: {
-			title: post.title,
-			description: post.description || `Read ${post.title} on post-stream`,
-			type: 'article',
-			publishedTime: post.date,
-		},
-	};
+  return {
+    title: post.title,
+    description: post.excerpt,
+    authors: post.author ? [{ name: post.author }] : undefined,
+    openGraph: {
+      title: post.title,
+      description: post.excerpt,
+      type: 'article',
+      publishedTime: post.date,
+      authors: post.author ? [post.author] : undefined,
+    },
+  };
 }
 
-export default async function PostPage({ params }: PostPageProps) {
-	const post = await getPostBySlug(params.slug);
+export default function PostPage({ params }: PostPageProps) {
+  const post = getPostBySlug(params.slug);
 
-	if (!post) {
-		notFound();
-	}
+  if (!post) {
+    notFound();
+  }
 
-	return (
-		<article>
-			<Link 
-				href="/"
-				className="text-blue-600 dark:text-blue-400 hover:underline mb-8 inline-block"
-			>
-				← Back to posts
-			</Link>
+  const formattedDate = new Date(post.date).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
 
-			<header className="mb-8">
-				<h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-2">
-					{post.title}
-				</h1>
-				<time className="text-gray-500 dark:text-gray-400">
-					{post.date}
-				</time>
-			</header>
-
-			<div 
-				className="prose prose-gray dark:prose-invert max-w-none"
-				dangerouslySetInnerHTML={{ __html: post.content }}
-			/>
-		</article>
-	);
+  return (
+    <article className="max-w-3xl mx-auto px-4 py-12">
+      <header className="mb-8">
+        <h1 className="text-4xl font-bold text-gray-900 mb-4">
+          {post.title}
+        </h1>
+        <div className="flex items-center gap-4 text-gray-600 text-sm">
+          <time dateTime={post.date}>{formattedDate}</time>
+          <span>•</span>
+          <span>{post.readingTime} min read</span>
+          {post.author && (
+            <>
+              <span>•</span>
+              <span>By {post.author}</span>
+            </>
+          )}
+        </div>
+        {post.tags && post.tags.length > 0 && (
+          <div className="flex gap-2 mt-4">
+            {post.tags.map((tag) => (
+              <span
+                key={tag}
+                className="px-3 py-1 bg-gray-100 text-gray-700 text-xs rounded-full"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
+      </header>
+      <div className="prose prose-lg prose-gray max-w-none">
+        {post.content}
+      </div>
+    </article>
+  );
 }
