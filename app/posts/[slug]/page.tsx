@@ -1,6 +1,7 @@
-import { getPostBySlug, getPostSlugs } from '@/lib/posts';
-import { notFound } from 'next/navigation';
 import { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { getPostBySlug, getAllPostSlugs } from '@/lib/posts';
+import { Header } from '@/components';
 
 interface PostPageProps {
   params: {
@@ -9,7 +10,7 @@ interface PostPageProps {
 }
 
 export async function generateStaticParams() {
-  const slugs = getPostSlugs();
+  const slugs = getAllPostSlugs();
   return slugs.map((slug) => ({ slug }));
 }
 
@@ -43,45 +44,48 @@ export default function PostPage({ params }: PostPageProps) {
     notFound();
   }
 
-  const formattedDate = new Date(post.date).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-
   return (
-    <article className="max-w-3xl mx-auto px-4 py-12">
-      <header className="mb-8">
-        <h1 className="text-4xl font-bold text-gray-900 mb-4">
-          {post.title}
-        </h1>
-        <div className="flex items-center gap-4 text-gray-600 text-sm">
-          <time dateTime={post.date}>{formattedDate}</time>
-          <span>•</span>
-          <span>{post.readingTime} min read</span>
-          {post.author && (
-            <>
-              <span>•</span>
-              <span>By {post.author}</span>
-            </>
-          )}
-        </div>
-        {post.tags && post.tags.length > 0 && (
-          <div className="flex gap-2 mt-4">
-            {post.tags.map((tag) => (
-              <span
-                key={tag}
-                className="px-3 py-1 bg-gray-100 text-gray-700 text-xs rounded-full"
-              >
-                {tag}
-              </span>
-            ))}
+    <div className="min-h-screen bg-white">
+      <Header />
+      <main className="max-w-3xl mx-auto px-4 py-12">
+        <article>
+          <header className="mb-8">
+            <h1 className="text-4xl font-bold text-gray-900 mb-4">
+              {post.title}
+            </h1>
+            <div className="flex items-center gap-4 text-gray-600">
+              <time dateTime={post.date}>
+                {new Date(post.date).toLocaleDateString('en-US', {
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                })}
+              </time>
+              {post.author && (
+                <>
+                  <span>•</span>
+                  <span>{post.author}</span>
+                </>
+              )}
+            </div>
+            {post.tags && post.tags.length > 0 && (
+              <div className="flex gap-2 mt-4">
+                {post.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-2 py-1 bg-gray-100 text-gray-600 text-sm rounded"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </header>
+          <div className="prose prose-lg max-w-none">
+            {post.content}
           </div>
-        )}
-      </header>
-      <div className="prose prose-lg prose-gray max-w-none">
-        {post.content}
-      </div>
-    </article>
+        </article>
+      </main>
+    </div>
   );
 }
