@@ -1,16 +1,13 @@
-import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getPostBySlug, getAllPostSlugs } from '@/lib/posts';
-import { Header } from '@/components';
+import { Metadata } from 'next';
+import { getPostSlugs, getPostWithHtml, getPostBySlug } from '@/lib/posts';
 
 interface PostPageProps {
-  params: {
-    slug: string;
-  };
+  params: { slug: string };
 }
 
 export async function generateStaticParams() {
-  const slugs = getAllPostSlugs();
+  const slugs = getPostSlugs();
   return slugs.map((slug) => ({ slug }));
 }
 
@@ -24,7 +21,7 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
   }
 
   return {
-    title: post.title,
+    title: `${post.title} | Post Stream`,
     description: post.excerpt,
     authors: post.author ? [{ name: post.author }] : undefined,
     openGraph: {
@@ -37,55 +34,53 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
   };
 }
 
-export default function PostPage({ params }: PostPageProps) {
-  const post = getPostBySlug(params.slug);
+export default async function PostPage({ params }: PostPageProps) {
+  const post = await getPostWithHtml(params.slug);
 
   if (!post) {
     notFound();
   }
 
+  const formattedDate = new Date(post.date).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
   return (
-    <div className="min-h-screen bg-white">
-      <Header />
-      <main className="max-w-3xl mx-auto px-4 py-12">
-        <article>
-          <header className="mb-8">
-            <h1 className="text-4xl font-bold text-gray-900 mb-4">
-              {post.title}
-            </h1>
-            <div className="flex items-center gap-4 text-gray-600">
-              <time dateTime={post.date}>
-                {new Date(post.date).toLocaleDateString('en-US', {
-                  year: 'numeric',
-                  month: 'long',
-                  day: 'numeric',
-                })}
-              </time>
-              {post.author && (
-                <>
-                  <span>•</span>
-                  <span>{post.author}</span>
-                </>
-              )}
-            </div>
-            {post.tags && post.tags.length > 0 && (
-              <div className="flex gap-2 mt-4">
-                {post.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-2 py-1 bg-gray-100 text-gray-600 text-sm rounded"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            )}
-          </header>
-          <div className="prose prose-lg max-w-none">
-            {post.content}
+    <article className="max-w-3xl mx-auto">
+      <header className="mb-8">
+        <h1 className="text-4xl font-bold text-gray-900 mb-4">
+          {post.title}
+        </h1>
+        <div className="flex items-center gap-4 text-gray-600">
+          <time dateTime={post.date}>{formattedDate}</time>
+          {post.author && (
+            <>
+              <span>•</span>
+              <span>{post.author}</span>
+            </>
+          )}
+          <span>•</span>
+          <span>{post.readingTime} min read</span>
+        </div>
+        {post.tags && post.tags.length > 0 && (
+          <div className="flex gap-2 mt-4">
+            {post.tags.map((tag) => (
+              <span
+                key={tag}
+                className="px-2 py-1 bg-gray-100 text-gray-700 text-sm rounded"
+              >
+                {tag}
+              </span>
+            ))}
           </div>
-        </article>
-      </main>
-    </div>
+        )}
+      </header>
+      <div
+        className="prose prose-lg prose-gray max-w-none"
+        dangerouslySetInnerHTML={{ __html: post.htmlContent }}
+      />
+    </article>
   );
 }
