@@ -1,13 +1,17 @@
 import { notFound } from 'next/navigation';
 import { Metadata } from 'next';
-import { getPostSlugs, getPostWithHtml, getPostBySlug } from '@/lib/posts';
+import { getPostBySlug, getAllPostSlugs, PostMeta } from '@/lib/posts';
+import { markdownToHtml } from '@/lib/markdown';
+import { generatePostMetadata, getCanonicalUrl } from '@/lib/seo';
 
 interface PostPageProps {
-  params: { slug: string };
+  params: {
+    slug: string;
+  };
 }
 
 export async function generateStaticParams() {
-  const slugs = getPostSlugs();
+  const slugs = getAllPostSlugs();
   return slugs.map((slug) => ({ slug }));
 }
 
@@ -20,53 +24,52 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
     };
   }
 
+  const seo = generatePostMetadata(post.meta, params.slug);
+  
   return {
-    title: `${post.title} | Post Stream`,
-    description: post.excerpt,
-    authors: post.author ? [{ name: post.author }] : undefined,
+    title: seo.title,
+    description: seo.description,
     openGraph: {
-      title: post.title,
-      description: post.excerpt,
-      type: 'article',
-      publishedTime: post.date,
-      authors: post.author ? [post.author] : undefined,
+      ...seo.openGraph,
+      url: getCanonicalUrl(`/posts/${params.slug}`),
+    },
+    twitter: seo.twitter,
+    alternates: {
+      canonical: getCanonicalUrl(`/posts/${params.slug}`),
     },
   };
 }
 
 export default async function PostPage({ params }: PostPageProps) {
-  const post = await getPostWithHtml(params.slug);
+  const post = getPostBySlug(params.slug);
 
   if (!post) {
     notFound();
   }
 
-  const formattedDate = new Date(post.date).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const contentHtml = await markdownToHtml(post.content);
 
   return (
     <article className="max-w-3xl mx-auto">
       <header className="mb-8">
         <h1 className="text-4xl font-bold text-gray-900 mb-4">
-          {post.title}
+          {post.meta.title}
         </h1>
         <div className="flex items-center gap-4 text-gray-600">
-          <time dateTime={post.date}>{formattedDate}</time>
-          {post.author && (
-            <>
-              <span>•</span>
-              <span>{post.author}</span>
-            </>
+          <time dateTime={post.meta.date}>
+            {new Date(post.meta.date).toLocaleDateString('en-US', {
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric',
+            })}
+          </time>
+          {post.meta.author && (
+            <span>by {post.meta.author}</span>
           )}
-          <span>•</span>
-          <span>{post.readingTime} min read</span>
         </div>
-        {post.tags && post.tags.length > 0 && (
+        {post.meta.tags && post.meta.tags.length > 0 && (
           <div className="flex gap-2 mt-4">
-            {post.tags.map((tag) => (
+            {post.meta.tags.map((tag) => (
               <span
                 key={tag}
                 className="px-2 py-1 bg-gray-100 text-gray-700 text-sm rounded"
@@ -79,7 +82,7 @@ export default async function PostPage({ params }: PostPageProps) {
       </header>
       <div
         className="prose prose-lg prose-gray max-w-none"
-        dangerouslySetInnerHTML={{ __html: post.htmlContent }}
+        dangerouslySetInnerHTML={{ __html: contentHtml }}
       />
     </article>
   );
