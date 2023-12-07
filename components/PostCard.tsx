@@ -5,45 +5,49 @@ interface PostCardProps {
   post: PostMeta;
 }
 
-export default function PostCard({ post }: PostCardProps) {
+export function PostCard({ post }: PostCardProps) {
+  const formattedDate = new Date(post.date).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
   return (
-    <article className="border-b border-gray-200 pb-8 mb-8 last:border-b-0">
-      <Link href={`/posts/${post.slug}`} className="group">
-        <h2 className="text-2xl font-semibold text-gray-900 group-hover:text-blue-600 transition-colors mb-2">
+    <article className="group border-b border-gray-200 dark:border-gray-700 pb-8 mb-8 last:border-b-0">
+      <Link href={`/posts/${post.slug}`}>
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors mb-2">
           {post.title}
         </h2>
       </Link>
-      <time className="text-sm text-gray-500 block mb-3">
-        {new Date(post.date).toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric'
-        })}
-      </time>
-      {post.excerpt && (
-        <p className="text-gray-600 leading-relaxed mb-4">
-          {post.excerpt}
-        </p>
+      
+      <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400 mb-3">
+        <time dateTime={post.date}>{formattedDate}</time>
+        <span>•</span>
+        <span>{post.readingTime.text}</span>
+        {post.author && (
+          <>
+            <span>•</span>
+            <span>by {post.author}</span>
+          </>
+        )}
+      </div>
+      
+      <p className="text-gray-600 dark:text-gray-300 leading-relaxed mb-4">
+        {post.excerpt}
+      </p>
+      
+      {post.tags && post.tags.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {post.tags.map((tag) => (
+            <span
+              key={tag}
+              className="px-2 py-1 text-xs bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
       )}
-      <Link 
-        href={`/posts/${post.slug}`}
-        className="text-blue-600 hover:text-blue-800 font-medium inline-flex items-center"
-      >
-        Read more
-        <svg 
-          className="ml-1 w-4 h-4" 
-          fill="none" 
-          stroke="currentColor" 
-          viewBox="0 0 24 24"
-        >
-          <path 
-            strokeLinecap="round" 
-            strokeLinejoin="round" 
-            strokeWidth={2} 
-            d="M9 5l7 7-7 7" 
-          />
-        </svg>
-      </Link>
     </article>
   );
 }

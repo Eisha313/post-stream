@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
+import { calculateReadingTime, ReadingTime } from './reading-time';
 
 const postsDirectory = path.join(process.cwd(), 'posts');
 
@@ -11,111 +12,67 @@ export interface PostMeta {
   excerpt: string;
   author?: string;
   tags?: string[];
+  readingTime: ReadingTime;
 }
 
 export interface Post extends PostMeta {
   content: string;
 }
 
-function ensurePostsDirectory(): boolean {
-  if (!fs.existsSync(postsDirectory)) {
-    console.warn('Posts directory does not exist:', postsDirectory);
-    return false;
-  }
-  return true;
-}
-
-function parsePostFile(slug: string, fileContents: string): Post {
-  const { data, content } = matter(fileContents);
-  
-  // Provide sensible defaults for missing frontmatter fields
-  const title = data.title || slug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-  const date = data.date ? new Date(data.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
-  const excerpt = data.excerpt || content.slice(0, 160).replace(/[#*`\n]/g, '').trim() + '...';
-  
-  return {
-    slug,
-    title,
-    date,
-    excerpt,
-    author: data.author,
-    tags: data.tags || [],
-    content,
-  };
-}
-
-export function getAllPosts(): PostMeta[] {
-  if (!ensurePostsDirectory()) {
-    return [];
-  }
-
-  try {
-    const fileNames = fs.readdirSync(postsDirectory);
-    const posts = fileNames
-      .filter((fileName) => fileName.endsWith('.md'))
-      .map((fileName) => {
-        const slug = fileName.replace(/\.md$/, '');
-        const fullPath = path.join(postsDirectory, fileName);
-        
-        try {
-          const fileContents = fs.readFileSync(fullPath, 'utf8');
-          const post = parsePostFile(slug, fileContents);
-          
-          return {
-            slug: post.slug,
-            title: post.title,
-            date: post.date,
-            excerpt: post.excerpt,
-            author: post.author,
-            tags: post.tags,
-          };
-        } catch (error) {
-          console.error(`Error parsing post ${fileName}:`, error);
-          return null;
-        }
-      })
-      .filter((post): post is PostMeta => post !== null);
-
-    return posts.sort((a, b) => (a.date < b.date ? 1 : -1));
-  } catch (error) {
-    console.error('Error reading posts directory:', error);
-    return [];
-  }
+export function getPostSlugs(): string[] {
+  const fileNames = fs.readdirSync(postsDirectory);
+  return fileNames
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => name.replace(/\.md$/, ''));
 }
 
 export function getPostBySlug(slug: string): Post | null {
-  if (!ensurePostsDirectory()) {
-    return null;
-  }
-
   try {
     const fullPath = path.join(postsDirectory, `${slug}.md`);
-    
-    if (!fs.existsSync(fullPath)) {
-      console.warn(`Post not found: ${slug}`);
-      return null;
-    }
-    
     const fileContents = fs.readFileSync(fullPath, 'utf8');
-    return parsePostFile(slug, fileContents);
+    const { data, content } = matter(fileContents);
+
+    const readingTime = calculateReadingTime(content);
+
+    return {
+      slug,
+      title: data.title || 'Untitled',
+      date: data.date || new Date().toISOString(),
+      excerpt: data.excerpt || content.slice(0, 160) + '...',
+      author: data.author,
+      tags: data.tags || [],
+      content,
+      readingTime,
+    };
   } catch (error) {
-    console.error(`Error reading post ${slug}:`, error);
     return null;
   }
 }
 
-export function getAllSlugs(): string[] {
-  if (!ensurePostsDirectory()) {
-    return [];
-  }
+export function getAllPosts(): PostMeta[] {
+  const slugs = getPostSlugs();
+  const posts = slugs
+    .map((slug) => {
+      const post = getPostBySlug(slug);
+      if (!post) return null;
+      const { content, ...meta } = post;
+      return meta;
+    })
+    .filter((post): post is PostMeta => post !== null)
+    .sort((a, b) => (new Date(b.date) > new Date(a.date) ? 1 : -1));
 
-  try {
-    const fileNames = fs.readdirSync(postsDirectory);
-    return fileNames
-      .filter((fileName) => fileName.endsWith('.md'))
-      .map((fileName) => fileName.replace(/\.md$/, ''));
-  } catch (error) {
-    console.error('Error getting slugs:', error);
-    return [];
-  }
+  return posts;
+}
+
+export function getAdjacentPosts(currentSlug: string): {
+  prev: PostMeta | null;
+  next: PostMeta | null;
+} {
+  const posts = getAllPosts();
+  const currentIndex = posts.findIndex((post) => post.slug === currentSlug);
+
+  return {
+    prev: currentIndex < posts.length - 1 ? posts[currentIndex + 1] : null,
+    next: currentIndex > 0 ? posts[currentIndex - 1] : null,
+  };
 }
