@@ -1,69 +1,60 @@
-import { PostMeta } from './posts';
+import { Metadata } from 'next';
+import { Post, SEOData } from './types';
 
-export interface SEOMetadata {
-  title: string;
-  description: string;
-  openGraph: {
-    title: string;
-    description: string;
-    type: string;
-    publishedTime?: string;
-    authors?: string[];
-    tags?: string[];
-  };
-  twitter: {
-    card: string;
-    title: string;
-    description: string;
-  };
-}
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+const siteName = 'PostStream';
 
-const SITE_NAME = 'Post Stream';
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
-
-export function generatePostMetadata(post: PostMeta, slug: string): SEOMetadata {
-  const title = `${post.title} | ${SITE_NAME}`;
-  const description = post.excerpt || `Read ${post.title} on ${SITE_NAME}`;
-
+export function generatePostSEO(post: Post): SEOData {
+  const url = `${siteUrl}/posts/${post.slug}`;
+  
   return {
-    title,
-    description,
+    title: post.title,
+    description: post.excerpt,
     openGraph: {
       title: post.title,
-      description,
+      description: post.excerpt,
       type: 'article',
-      publishedTime: post.date,
-      authors: post.author ? [post.author] : undefined,
-      tags: post.tags,
+      url,
+      images: post.coverImage ? [{ url: post.coverImage, alt: post.title }] : undefined,
     },
     twitter: {
       card: 'summary_large_image',
       title: post.title,
-      description,
+      description: post.excerpt,
     },
   };
 }
 
-export function generateHomeMetadata(): SEOMetadata {
-  const title = `${SITE_NAME} - A Minimal Markdown Blog`;
-  const description = 'A clean, minimal blog powered by markdown. Discover thoughtful articles and insights.';
-
+export function generateMetadata(seoData: SEOData): Metadata {
   return {
-    title,
-    description,
-    openGraph: {
-      title,
-      description,
-      type: 'website',
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-    },
+    title: `${seoData.title} | ${siteName}`,
+    description: seoData.description,
+    openGraph: seoData.openGraph ? {
+      title: seoData.openGraph.title,
+      description: seoData.openGraph.description,
+      type: seoData.openGraph.type as 'article' | 'website',
+      url: seoData.openGraph.url,
+      siteName,
+      images: seoData.openGraph.images,
+    } : undefined,
+    twitter: seoData.twitter ? {
+      card: seoData.twitter.card as 'summary_large_image' | 'summary',
+      title: seoData.twitter.title,
+      description: seoData.twitter.description,
+    } : undefined,
   };
 }
 
-export function getCanonicalUrl(path: string = ''): string {
-  return `${SITE_URL}${path}`;
+export function generateHomeSEO(): Metadata {
+  return {
+    title: siteName,
+    description: 'A minimal markdown-powered blog with dynamic routing and server-side rendering',
+    openGraph: {
+      title: siteName,
+      description: 'A minimal markdown-powered blog with dynamic routing and server-side rendering',
+      type: 'website',
+      url: siteUrl,
+      siteName,
+    },
+  };
 }
