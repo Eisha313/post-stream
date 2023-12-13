@@ -28,15 +28,15 @@ export async function generateMetadata({ params }: PostPageProps): Promise<Metad
   return generatePostMeta(post);
 }
 
-export default function PostPage({ params }: PostPageProps) {
+export default async function PostPage({ params }: PostPageProps) {
   const post = getPostBySlug(params.slug);
-  
+
   if (!post) {
     notFound();
   }
-  
-  const htmlContent = parseMarkdown(post.content);
-  
+
+  const contentHtml = await parseMarkdown(post.content);
+
   return (
     <article className="max-w-3xl mx-auto">
       <header className="mb-8">
@@ -57,13 +57,15 @@ export default function PostPage({ params }: PostPageProps) {
               <span>{post.author}</span>
             </>
           )}
+          <span>•</span>
+          <span>{post.readingTime}</span>
         </div>
         {post.tags && post.tags.length > 0 && (
           <div className="flex gap-2 mt-4">
             {post.tags.map((tag) => (
               <span
                 key={tag}
-                className="px-2 py-1 bg-gray-100 text-gray-700 text-sm rounded"
+                className="px-3 py-1 bg-gray-100 text-gray-700 text-sm rounded-full"
               >
                 {tag}
               </span>
@@ -71,10 +73,9 @@ export default function PostPage({ params }: PostPageProps) {
           </div>
         )}
       </header>
-      
       <div
         className="prose prose-lg prose-gray max-w-none"
-        dangerouslySetInnerHTML={{ __html: htmlContent }}
+        dangerouslySetInnerHTML={{ __html: contentHtml }}
       />
     </article>
   );
