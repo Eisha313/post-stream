@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
-import { Post, PostMeta } from './types';
+import { Post, PostMeta, PostFrontmatter } from './types';
 import { cache } from './cache';
 import { calculateReadingTime } from './reading-time';
 
@@ -14,12 +14,30 @@ class PostNotFoundError extends Error {
   }
 }
 
-class PostParseError extends Error {
-  constructor(slug: string, cause?: Error) {
+class PostParsingError extends Error {
+  constructor(slug: string, originalError: Error) {
     super(`Failed to parse post: ${slug}`);
-    this.name = 'PostParseError';
-    this.cause = cause;
+    this.name = 'PostParsingError';
+    this.cause = originalError;
   }
+}
+
+function validateFrontmatter(data: Record<string, unknown>, slug: string): PostFrontmatter {
+  if (typeof data.title !== 'string' || !data.title.trim()) {
+    throw new Error(`Missing or invalid title in post: ${slug}`);
+  }
+
+  if (typeof data.date !== 'string' && !(data.date instanceof Date)) {
+    throw new Error(`Missing or invalid date in post: ${slug}`);
+  }
+
+  return {
+    title: data.title.trim(),
+    date: data.date instanceof Date ? data.date.toISOString().split('T')[0] : data.date,
+    excerpt: typeof data.excerpt === 'string' ? data.excerpt.trim() : undefined,
+    author: typeof data.author === 'string' ? data.author.trim() : undefined,
+    tags: Array.isArray(data.tags) ? data.tags.filter((t): t is string => typeof t === 'string') : undefined,
+  };
 }
 
 function getPostFiles(): string[] {
@@ -35,126 +53,99 @@ function getPostFiles(): string[] {
   }
 }
 
-function parsePostFile(slug: string): { data: Record<string, unknown>; content: string } | null {
+function parsePostFile(slug: string, fileContents: string): { frontmatter: PostFrontmatter; content: string } {
+  try {
+    const { data, content } = matter(fileContents);
+    const frontmatter = validateFrontmatter(data, slug);
+    return { frontmatter, content };
+  } catch (error) {
+    throw new PostParsingError(slug, error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+export async function getPostBySlug(slug: string): Promise<Post | null> {
+  const cacheKey = `post:${slug}`;
+  
+  const cached = cache.get<Post>(cacheKey);
+  if (cached) return cached;
+
   const fullPath = path.join(postsDirectory, `${slug}.md`);
   
-  if (!fs.existsSync(fullPath)) {
-    return null;
-  }
-  
   try {
+    if (!fs.existsSync(fullPath)) {
+      return null;
+    }
+
     const fileContents = fs.readFileSync(fullPath, 'utf8');
-    return matter(fileContents);
+    const { frontmatter, content } = parsePostFile(slug, fileContents);
+    const readingTime = calculateReadingTime(content);
+
+    const post: Post = {
+      slug,
+      content,
+      readingTime,
+      ...frontmatter,
+    };
+
+    cache.set(cacheKey, post);
+    return post;
   } catch (error) {
-    throw new PostParseError(slug, error as Error);
-  }
-}
-
-function createPostMeta(slug: string, data: Record<string, unknown>, content: string): PostMeta {
-  return {
-    slug,
-    title: (data.title as string) || 'Untitled',
-    date: (data.date as string) || new Date().toISOString().split('T')[0],
-    excerpt: (data.excerpt as string) || content.slice(0, 160).replace(/\n/g, ' ').trim() + '...',
-    author: data.author as string | undefined,
-    tags: (data.tags as string[]) || [],
-    readingTime: calculateReadingTime(content),
-  };
-}
-
-export function getPostSlugs(): string[] {
-  return getPostFiles().map((file) => file.replace(/\.md$/, ''));
-}
-
-export function getPostBySlug(slug: string): Post | null {
-  const cacheKey = `post:${slug}`;
-  const cached = cache.get<Post>(cacheKey);
-  
-  if (cached) {
-    return cached;
-  }
-  
-  const parsed = parsePostFile(slug);
-  
-  if (!parsed) {
+    if (error instanceof PostParsingError) {
+      console.error(error.message, error.cause);
+    } else {
+      console.error(`Error loading post ${slug}:`, error);
+    }
     return null;
   }
-  
-  const { data, content } = parsed;
-  const meta = createPostMeta(slug, data, content);
-  
-  const post: Post = {
-    ...meta,
-    content,
-  };
-  
-  cache.set(cacheKey, post);
-  return post;
 }
 
-export function getAllPosts(): PostMeta[] {
-  const cacheKey = 'posts:all';
+export async function getAllPosts(): Promise<PostMeta[]> {
+  const cacheKey = 'all-posts';
+  
   const cached = cache.get<PostMeta[]>(cacheKey);
+  if (cached) return cached;
+
+  const fileNames = getPostFiles();
   
-  if (cached) {
-    return cached;
-  }
+  const postsPromises = fileNames.map(async (fileName) => {
+    const slug = fileName.replace(/\.md$/, '');
+    const post = await getPostBySlug(slug);
+    
+    if (!post) return null;
+
+    const { content, ...meta } = post;
+    return meta;
+  });
+
+  const postsResults = await Promise.all(postsPromises);
   
-  const slugs = getPostSlugs();
-  const posts = slugs
-    .map((slug) => {
-      try {
-        const post = getPostBySlug(slug);
-        if (!post) return null;
-        
-        const { content, ...meta } = post;
-        return meta;
-      } catch (error) {
-        console.error(`Error loading post ${slug}:`, error);
-        return null;
-      }
-    })
+  const posts = postsResults
     .filter((post): post is PostMeta => post !== null)
     .sort((a, b) => (new Date(b.date).getTime() - new Date(a.date).getTime()));
-  
+
   cache.set(cacheKey, posts);
   return posts;
 }
 
-export function getPostsByTag(tag: string): PostMeta[] {
-  const cacheKey = `posts:tag:${tag}`;
-  const cached = cache.get<PostMeta[]>(cacheKey);
-  
-  if (cached) {
-    return cached;
-  }
-  
-  const posts = getAllPosts().filter((post) =>
-    post.tags?.some((t) => t.toLowerCase() === tag.toLowerCase())
-  );
-  
-  cache.set(cacheKey, posts);
-  return posts;
+export async function getPostSlugs(): Promise<string[]> {
+  const fileNames = getPostFiles();
+  return fileNames.map((fileName) => fileName.replace(/\.md$/, ''));
 }
 
-export function getAllTags(): string[] {
-  const cacheKey = 'tags:all';
-  const cached = cache.get<string[]>(cacheKey);
+export async function getPostsByTag(tag: string): Promise<PostMeta[]> {
+  const allPosts = await getAllPosts();
+  return allPosts.filter((post) => post.tags?.includes(tag));
+}
+
+export async function getAllTags(): Promise<string[]> {
+  const allPosts = await getAllPosts();
+  const tagsSet = new Set<string>();
   
-  if (cached) {
-    return cached;
-  }
-  
-  const posts = getAllPosts();
-  const tagSet = new Set<string>();
-  
-  posts.forEach((post) => {
-    post.tags?.forEach((tag) => tagSet.add(tag.toLowerCase()));
+  allPosts.forEach((post) => {
+    post.tags?.forEach((tag) => tagsSet.add(tag));
   });
   
-  const tags = Array.from(tagSet).sort();
-  cache.set(cacheKey, tags);
-  return tags;
+  return Array.from(tagsSet).sort();
 }
 
-export { PostNotFoundError, PostParseError };
+export { PostNotFoundError, PostParsingError };

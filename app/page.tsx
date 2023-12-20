@@ -1,43 +1,45 @@
 import { getAllPosts } from '@/lib/posts';
 import { PostCard } from '@/components';
 
-export default function HomePage() {
-  const posts = getAllPosts();
+export default async function HomePage() {
+  const posts = await getAllPosts();
+
+  if (posts.length === 0) {
+    return (
+      <div className="text-center py-12">
+        <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-4">
+          Welcome to Post Stream
+        </h1>
+        <p className="text-xl text-gray-600 dark:text-gray-400 mb-8">
+          No posts available yet. Check back soon!
+        </p>
+        <p className="text-gray-500 dark:text-gray-500">
+          Add markdown files to the <code className="bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">/posts</code> directory to get started.
+        </p>
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <section className="mb-12">
-        <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-4">
+    <div>
+      <header className="mb-12 text-center">
+        <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-4">
           Welcome to Post Stream
         </h1>
         <p className="text-xl text-gray-600 dark:text-gray-400">
-          A minimal markdown-powered blog with clean typography and great reading experience.
+          A minimal markdown-powered blog
         </p>
-      </section>
+      </header>
 
       <section>
-        <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mb-6">
+        <h2 className="text-2xl font-semibold text-gray-900 dark:text-gray-100 mb-6">
           Latest Posts
         </h2>
-        {posts.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-gray-600 dark:text-gray-400 mb-4">
-              No posts yet. Add markdown files to the /posts directory to get started.
-            </p>
-            <a
-              href="/docs/CONTRIBUTING.md"
-              className="text-blue-600 dark:text-blue-400 hover:underline"
-            >
-              Learn how to create posts →
-            </a>
-          </div>
-        ) : (
-          <div className="space-y-8">
-            {posts.map((post) => (
-              <PostCard key={post.slug} post={post} />
-            ))}
-          </div>
-        )}
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {posts.map((post) => (
+            <PostCard key={post.slug} post={post} />
+          ))}
+        </div>
       </section>
     </div>
   );
