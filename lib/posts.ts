@@ -1,151 +1,167 @@
 import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
-import { Post, PostMeta, PostFrontmatter } from './types';
-import { cache } from './cache';
+import { Post, PostMeta } from './types';
+import { parseMarkdown } from './markdown';
 import { calculateReadingTime } from './reading-time';
+import { getCachedData, setCachedData, CACHE_KEYS } from './cache';
 
 const postsDirectory = path.join(process.cwd(), 'posts');
 
-class PostNotFoundError extends Error {
-  constructor(slug: string) {
-    super(`Post not found: ${slug}`);
-    this.name = 'PostNotFoundError';
-  }
-}
-
-class PostParsingError extends Error {
-  constructor(slug: string, originalError: Error) {
-    super(`Failed to parse post: ${slug}`);
-    this.name = 'PostParsingError';
-    this.cause = originalError;
-  }
-}
-
-function validateFrontmatter(data: Record<string, unknown>, slug: string): PostFrontmatter {
-  if (typeof data.title !== 'string' || !data.title.trim()) {
-    throw new Error(`Missing or invalid title in post: ${slug}`);
-  }
-
-  if (typeof data.date !== 'string' && !(data.date instanceof Date)) {
-    throw new Error(`Missing or invalid date in post: ${slug}`);
-  }
-
-  return {
-    title: data.title.trim(),
-    date: data.date instanceof Date ? data.date.toISOString().split('T')[0] : data.date,
-    excerpt: typeof data.excerpt === 'string' ? data.excerpt.trim() : undefined,
-    author: typeof data.author === 'string' ? data.author.trim() : undefined,
-    tags: Array.isArray(data.tags) ? data.tags.filter((t): t is string => typeof t === 'string') : undefined,
-  };
-}
-
-function getPostFiles(): string[] {
+function ensurePostsDirectory(): boolean {
   try {
     if (!fs.existsSync(postsDirectory)) {
       console.warn('Posts directory does not exist:', postsDirectory);
-      return [];
+      return false;
     }
-    return fs.readdirSync(postsDirectory).filter((file) => file.endsWith('.md'));
+    return true;
+  } catch (error) {
+    console.error('Error checking posts directory:', error);
+    return false;
+  }
+}
+
+function validatePostMeta(data: Record<string, unknown>, slug: string): Partial<PostMeta> {
+  const now = new Date().toISOString().split('T')[0];
+  
+  return {
+    title: typeof data.title === 'string' ? data.title : formatSlugAsTitle(slug),
+    date: typeof data.date === 'string' ? data.date : now,
+    excerpt: typeof data.excerpt === 'string' ? data.excerpt : '',
+    author: typeof data.author === 'string' ? data.author : 'Anonymous',
+    tags: Array.isArray(data.tags) ? data.tags.filter((t): t is string => typeof t === 'string') : [],
+  };
+}
+
+function formatSlugAsTitle(slug: string): string {
+  return slug
+    .split('-')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+export function getAllPosts(): PostMeta[] {
+  const cached = getCachedData<PostMeta[]>(CACHE_KEYS.ALL_POSTS);
+  if (cached) return cached;
+
+  if (!ensurePostsDirectory()) {
+    return [];
+  }
+
+  try {
+    const fileNames = fs.readdirSync(postsDirectory);
+    const posts = fileNames
+      .filter((fileName) => fileName.endsWith('.md'))
+      .map((fileName) => {
+        try {
+          const slug = fileName.replace(/\.md$/, '');
+          const fullPath = path.join(postsDirectory, fileName);
+          const fileContents = fs.readFileSync(fullPath, 'utf8');
+          const { data, content } = matter(fileContents);
+          const validatedData = validatePostMeta(data, slug);
+          const readingTime = calculateReadingTime(content);
+
+          return {
+            slug,
+            title: validatedData.title!,
+            date: validatedData.date!,
+            excerpt: validatedData.excerpt!,
+            author: validatedData.author!,
+            tags: validatedData.tags!,
+            readingTime,
+          };
+        } catch (error) {
+          console.error(`Error processing post ${fileName}:`, error);
+          return null;
+        }
+      })
+      .filter((post): post is PostMeta => post !== null)
+      .sort((a, b) => (new Date(b.date).getTime() - new Date(a.date).getTime()));
+
+    setCachedData(CACHE_KEYS.ALL_POSTS, posts);
+    return posts;
   } catch (error) {
     console.error('Error reading posts directory:', error);
     return [];
   }
 }
 
-function parsePostFile(slug: string, fileContents: string): { frontmatter: PostFrontmatter; content: string } {
-  try {
-    const { data, content } = matter(fileContents);
-    const frontmatter = validateFrontmatter(data, slug);
-    return { frontmatter, content };
-  } catch (error) {
-    throw new PostParsingError(slug, error instanceof Error ? error : new Error(String(error)));
-  }
-}
-
-export async function getPostBySlug(slug: string): Promise<Post | null> {
-  const cacheKey = `post:${slug}`;
-  
-  const cached = cache.get<Post>(cacheKey);
+export function getPostBySlug(slug: string): Post | null {
+  const cacheKey = `${CACHE_KEYS.POST_PREFIX}${slug}`;
+  const cached = getCachedData<Post>(cacheKey);
   if (cached) return cached;
 
-  const fullPath = path.join(postsDirectory, `${slug}.md`);
-  
+  if (!ensurePostsDirectory()) {
+    return null;
+  }
+
+  // Sanitize slug to prevent directory traversal
+  const sanitizedSlug = slug.replace(/[^a-zA-Z0-9-_]/g, '');
+  if (sanitizedSlug !== slug) {
+    console.warn('Slug contained invalid characters:', slug);
+    return null;
+  }
+
+  const fullPath = path.join(postsDirectory, `${sanitizedSlug}.md`);
+
   try {
     if (!fs.existsSync(fullPath)) {
       return null;
     }
 
     const fileContents = fs.readFileSync(fullPath, 'utf8');
-    const { frontmatter, content } = parsePostFile(slug, fileContents);
+    const { data, content } = matter(fileContents);
+    const validatedData = validatePostMeta(data, sanitizedSlug);
+    const htmlContent = parseMarkdown(content);
     const readingTime = calculateReadingTime(content);
 
     const post: Post = {
-      slug,
-      content,
+      slug: sanitizedSlug,
+      title: validatedData.title!,
+      date: validatedData.date!,
+      excerpt: validatedData.excerpt!,
+      author: validatedData.author!,
+      tags: validatedData.tags!,
+      content: htmlContent,
       readingTime,
-      ...frontmatter,
     };
 
-    cache.set(cacheKey, post);
+    setCachedData(cacheKey, post);
     return post;
   } catch (error) {
-    if (error instanceof PostParsingError) {
-      console.error(error.message, error.cause);
-    } else {
-      console.error(`Error loading post ${slug}:`, error);
-    }
+    console.error(`Error reading post ${sanitizedSlug}:`, error);
     return null;
   }
 }
 
-export async function getAllPosts(): Promise<PostMeta[]> {
-  const cacheKey = 'all-posts';
-  
-  const cached = cache.get<PostMeta[]>(cacheKey);
-  if (cached) return cached;
+export function getAllSlugs(): string[] {
+  if (!ensurePostsDirectory()) {
+    return [];
+  }
 
-  const fileNames = getPostFiles();
-  
-  const postsPromises = fileNames.map(async (fileName) => {
-    const slug = fileName.replace(/\.md$/, '');
-    const post = await getPostBySlug(slug);
-    
-    if (!post) return null;
-
-    const { content, ...meta } = post;
-    return meta;
-  });
-
-  const postsResults = await Promise.all(postsPromises);
-  
-  const posts = postsResults
-    .filter((post): post is PostMeta => post !== null)
-    .sort((a, b) => (new Date(b.date).getTime() - new Date(a.date).getTime()));
-
-  cache.set(cacheKey, posts);
-  return posts;
+  try {
+    const fileNames = fs.readdirSync(postsDirectory);
+    return fileNames
+      .filter((fileName) => fileName.endsWith('.md'))
+      .map((fileName) => fileName.replace(/\.md$/, ''));
+  } catch (error) {
+    console.error('Error reading post slugs:', error);
+    return [];
+  }
 }
 
-export async function getPostSlugs(): Promise<string[]> {
-  const fileNames = getPostFiles();
-  return fileNames.map((fileName) => fileName.replace(/\.md$/, ''));
+export function getPostsByTag(tag: string): PostMeta[] {
+  const allPosts = getAllPosts();
+  return allPosts.filter((post) =>
+    post.tags.some((t) => t.toLowerCase() === tag.toLowerCase())
+  );
 }
 
-export async function getPostsByTag(tag: string): Promise<PostMeta[]> {
-  const allPosts = await getAllPosts();
-  return allPosts.filter((post) => post.tags?.includes(tag));
-}
-
-export async function getAllTags(): Promise<string[]> {
-  const allPosts = await getAllPosts();
-  const tagsSet = new Set<string>();
-  
+export function getAllTags(): string[] {
+  const allPosts = getAllPosts();
+  const tagSet = new Set<string>();
   allPosts.forEach((post) => {
-    post.tags?.forEach((tag) => tagsSet.add(tag));
+    post.tags.forEach((tag) => tagSet.add(tag.toLowerCase()));
   });
-  
-  return Array.from(tagsSet).sort();
+  return Array.from(tagSet).sort();
 }
-
-export { PostNotFoundError, PostParsingError };
